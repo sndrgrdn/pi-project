@@ -213,6 +213,7 @@ const SLASH_COMMAND_SELECT_LIST_LAYOUT: SelectListLayoutOptions = {
 };
 
 const ATTACHMENT_AUTOCOMPLETE_DEBOUNCE_MS = 20;
+const DEFAULT_AUTOCOMPLETE_TRIGGER_CHARACTERS = ["@", "#"];
 
 export class Editor implements Component, Focusable {
 	private state: EditorState = {
@@ -239,6 +240,9 @@ export class Editor implements Component, Focusable {
 
 	// Autocomplete support
 	private autocompleteProvider?: AutocompleteProvider;
+	private autocompleteTriggerCharacters: string[] = [...DEFAULT_AUTOCOMPLETE_TRIGGER_CHARACTERS];
+	private autocompleteTriggerPattern: RegExp = /(?:^|[\s])[@#][^\s]*$/;
+	private autocompleteDebouncePattern: RegExp = /(?:^|[ \t])(?:@(?:"[^"]*|[^\s]*)|#[^\s]*)$/;
 	private autocompleteList?: SelectList;
 	private autocompleteState: "regular" | "force" | null = null;
 	private autocompletePrefix: string = "";
@@ -332,6 +336,7 @@ export class Editor implements Component, Focusable {
 	setAutocompleteProvider(provider: AutocompleteProvider): void {
 		this.cancelAutocomplete();
 		this.autocompleteProvider = provider;
+		this.updateAutocompleteTriggerPatterns(provider);
 	}
 
 	/**
@@ -1054,8 +1059,8 @@ export class Editor implements Component, Focusable {
 			if (char === "/" && this.isAtStartOfMessage()) {
 				this.tryTriggerAutocomplete();
 			}
-			// Auto-trigger for symbol-based completion like @ or # at token boundaries
-			else if (char === "@" || char === "#") {
+			// Auto-trigger for symbol-based completion like @, #, or provider triggers at token boundaries
+			else if (this.autocompleteTriggerCharacters.includes(char)) {
 				const currentLine = this.state.lines[this.state.cursorLine] || "";
 				const textBeforeCursor = currentLine.slice(0, this.state.cursorCol);
 				const charBeforeSymbol = textBeforeCursor[textBeforeCursor.length - 2];
@@ -1071,8 +1076,8 @@ export class Editor implements Component, Focusable {
 				if (this.isInSlashCommandContext(textBeforeCursor)) {
 					this.tryTriggerAutocomplete();
 				}
-				// Check if we're in a symbol-based completion context like @ or #
-				else if (textBeforeCursor.match(/(?:^|[\s])[@#][^\s]*$/)) {
+				// Check if we're in a symbol-based completion context like @, #, or provider triggers
+				else if (textBeforeCursor.match(this.autocompleteTriggerPattern)) {
 					this.tryTriggerAutocomplete();
 				}
 			}
@@ -1251,8 +1256,8 @@ export class Editor implements Component, Focusable {
 			if (this.isInSlashCommandContext(textBeforeCursor)) {
 				this.tryTriggerAutocomplete();
 			}
-			// Symbol-based completion context like @ or #
-			else if (textBeforeCursor.match(/(?:^|[\s])[@#][^\s]*$/)) {
+			// Symbol-based completion context like @, #, or provider triggers
+			else if (textBeforeCursor.match(this.autocompleteTriggerPattern)) {
 				this.tryTriggerAutocomplete();
 			}
 		}
@@ -1615,8 +1620,8 @@ export class Editor implements Component, Focusable {
 			if (this.isInSlashCommandContext(textBeforeCursor)) {
 				this.tryTriggerAutocomplete();
 			}
-			// Symbol-based completion context like @ or #
-			else if (textBeforeCursor.match(/(?:^|[\s])[@#][^\s]*$/)) {
+			// Symbol-based completion context like @, #, or provider triggers
+			else if (textBeforeCursor.match(this.autocompleteTriggerPattern)) {
 				this.tryTriggerAutocomplete();
 			}
 		}
@@ -2169,6 +2174,24 @@ export class Editor implements Component, Focusable {
 		await this.autocompleteRequestTask;
 	}
 
+	private updateAutocompleteTriggerPatterns(provider: AutocompleteProvider): void {
+		const triggerCharacters = [...DEFAULT_AUTOCOMPLETE_TRIGGER_CHARACTERS];
+		for (const character of provider.triggerCharacters ?? []) {
+			if (character.length !== 1 || triggerCharacters.includes(character)) continue;
+			triggerCharacters.push(character);
+		}
+		this.autocompleteTriggerCharacters = triggerCharacters;
+
+		const escapedTriggers = this.autocompleteTriggerCharacters.map((character) =>
+			character.replace(/[\\\]^-]/g, "\\$&"),
+		);
+		const escapedTriggersWithoutAt = escapedTriggers.filter((character) => character !== "@");
+		this.autocompleteTriggerPattern = new RegExp(`(?:^|[\\s])[${escapedTriggers.join("")}][^\\s]*$`);
+		this.autocompleteDebouncePattern = new RegExp(
+			`(?:^|[ \\t])(?:@(?:"[^"]*|[^\\s]*)|[${escapedTriggersWithoutAt.join("")}][^\\s]*)$`,
+		);
+	}
+
 	private getAutocompleteDebounceMs(options: { force: boolean; explicitTab: boolean }): number {
 		if (options.explicitTab || options.force) {
 			return 0;
@@ -2176,7 +2199,7 @@ export class Editor implements Component, Focusable {
 
 		const currentLine = this.state.lines[this.state.cursorLine] || "";
 		const textBeforeCursor = currentLine.slice(0, this.state.cursorCol);
-		const isSymbolAutocompleteContext = /(?:^|[ \t])(?:@(?:"[^"]*|[^\s]*)|#[^\s]*)$/.test(textBeforeCursor);
+		const isSymbolAutocompleteContext = this.autocompleteDebouncePattern.test(textBeforeCursor);
 		return isSymbolAutocompleteContext ? ATTACHMENT_AUTOCOMPLETE_DEBOUNCE_MS : 0;
 	}
 

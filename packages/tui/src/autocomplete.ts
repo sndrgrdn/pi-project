@@ -239,6 +239,8 @@ export interface AutocompleteSuggestions {
 }
 
 export interface AutocompleteProvider {
+	triggerCharacters?: string[];
+
 	// Get autocomplete suggestions for current text/cursor position
 	// Returns null if no suggestions available
 	getSuggestions(

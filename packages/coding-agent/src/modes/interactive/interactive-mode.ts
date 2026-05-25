@@ -524,8 +524,16 @@ export class InteractiveMode {
 
 	private setupAutocompleteProvider(): void {
 		let provider = this.createBaseAutocompleteProvider();
+		const extensionTriggers: string[] = [];
 		for (const wrapProvider of this.autocompleteProviderWrappers) {
 			provider = wrapProvider(provider);
+			if (provider.triggerCharacters) {
+				extensionTriggers.push(...provider.triggerCharacters);
+			}
+		}
+
+		if (extensionTriggers.length > 0) {
+			provider.triggerCharacters = [...new Set(extensionTriggers)];
 		}
 
 		this.autocompleteProvider = provider;
